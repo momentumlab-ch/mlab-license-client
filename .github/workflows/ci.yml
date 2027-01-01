@@ -19,3 +19,13 @@ jobs:
       - run: composer install --no-interaction --prefer-dist
       - run: composer lint
       - run: composer test
+
+  # Eine geänderte Bibliothek braucht eine neue Version, sonst entsteht nach dem Merge kein Release.
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: bash tests/check-version.sh
+      - run: bash bin/check-version.sh

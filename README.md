@@ -69,10 +69,21 @@ Paid features get their own unlock slug without a download, for example `mlab-se
 
 `load.php` registers the version of the copy (`MLAB_License_Client_Registry::add( 'x.y.z', … )`) and must stay backwards compatible. Classes live in `MomentumLab\LicenseClient\V1`; a breaking change needs a new namespace.
 
+## Release
+
+Merging a new version to `main` creates the tag and the release automatically (`.github/workflows/release.yml`), with the text from `CHANGELOG.md`. Raise the version in three places:
+
+1. `load.php`
+2. `Client::VERSION` in `src/class-client.php`
+3. a new section at the top of `CHANGELOG.md`
+
+`bin/check-version.sh` turns a pull request red when the shipped files (`load.php`, `src`, `languages`, `LICENSE`) changed without a new version. Changes to documentation, tests or workflows need no release.
+
 ## Development
 
 ```bash
 composer install
 composer test
 composer lint
+bash tests/check-version.sh
 ```

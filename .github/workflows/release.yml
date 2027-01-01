@@ -1,0 +1,63 @@
+# Release-Automatik: Trägt main nach einem Merge eine Version ohne Release, entstehen Tag und Release mit dem Text aus
+# CHANGELOG.md. Wurde die Bibliothek ohne neue Version geändert, schlägt der Lauf fehl (bin/check-version.sh).
+# Lässt sich auch von Hand starten (Actions > Release > Run workflow).
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version prüfen
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(bash bin/check-version.sh)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          TAGS="$(gh release list --limit 1000 --json tagName --jq '.[].tagName')"
+          if grep -qxF "v$VERSION" <<< "$TAGS"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::v$VERSION ist schon veröffentlicht, die Bibliothek ist unverändert."
+          fi
+
+      - uses: shivammathur/setup-php@v2
+        if: steps.version.outputs.skip != 'true'
+        with:
+          php-version: '8.3'
+          tools: composer
+
+      - name: Tests
+        if: steps.version.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          composer install --no-interaction --prefer-dist
+          composer lint
+          composer test
+
+      - name: Release anlegen
+        if: steps.version.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          awk -v v="$VERSION" '/^## / { if (found) exit; if ($2 == v) { found = 1; next } } found' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"

@@ -50,6 +50,13 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 	$data    = false !== strpos( $url, '/releases?' ) ? array( $data ) : $data;
 	return array( 'response' => array( 'code' => $release ? 200 : 404, 'message' => '' ), 'headers' => array(), 'cookies' => array(), 'body' => json_encode( $release ? $data : array() ) );
 }, 10, 3 );
+// Firewall stand-in: with the option "test_firewall" every license request gets its block page.
+add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
+	if ( ! get_option( 'test_firewall' ) || false === strpos( $url, 'mlab-ls/v1/catalog' ) ) {
+		return $pre;
+	}
+	return array( 'response' => array( 'code' => 403, 'message' => 'Forbidden' ), 'headers' => array(), 'cookies' => array(), 'body' => '<html><h1>403 Forbidden</h1></html>' );
+}, 10, 3 );
 PHP
 
 # Router for the built-in server: real files as they are, everything else to WordPress (like a rewrite rule).
@@ -118,6 +125,19 @@ refresh
 [ "$(pro)" = pro ]; check "6 server unreachable: Pro stays on (grace)" $?
 STATUS="$(wp eval 'echo mlab_license()->state()["status"];')"
 [ "$STATUS" = unreachable ]; check "7 outage is recorded as unreachable ($STATUS)" $?
+
+start_server
+refresh
+wp option update test_firewall 1 >/dev/null
+refresh
+STATUS="$(wp eval 'echo mlab_license()->state()["status"];')"
+[ "$STATUS" = unreachable ] && [ "$(pro)" = pro ]; check "7a firewall blocks the request: Pro stays on ($STATUS)" $?
+wp option delete test_firewall >/dev/null
+wp eval 'MomentumLab\LicenseServer\Store::update_license( '"$LIC_ID"', array( "status" => "blocked" ) );' >/dev/null
+refresh
+[ "$(pro)" = free ]; check "7b license blocked on the server: Pro off at once" $?
+wp eval 'MomentumLab\LicenseServer\Store::update_license( '"$LIC_ID"', array( "status" => "active" ) );' >/dev/null
+stop_server
 
 wp eval 'delete_option( "mlab_license_key" ); delete_option( "mlab_license_state" ); update_option( "mlab_seo_license", array( "key" => "'"$KEY"'", "status" => "valid" ) );' >/dev/null
 start_server

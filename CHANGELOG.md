@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 — 2027-01-01
+
+- Meldet der Lizenzserver eine neue Plugin-Version, erscheint sie nach wenigen Minuten auch in der normalen Update-Liste von WordPress. Bisher dauerte das bis zu 12 Stunden.
+- Die Suche läuft im Hintergrund (WP-Cron) und nur für Plugins, deren Version sich geändert hat.
+
 ## 1.1.0 — 2026-11-10
 
 - Neue REST-Route `POST mlab-license/v1/refresh`: löst eine sofortige Lizenzprüfung aus, damit Änderungen auf dem Server ohne Wartezeit ankommen.

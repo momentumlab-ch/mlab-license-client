@@ -100,4 +100,28 @@ final class StateTest extends TestCase {
 	public function test_ping_in_the_future_is_throttled(): void {
 		$this->assertFalse( State::ping_allowed( self::NOW + 30, self::NOW ) );
 	}
+
+	private function versions( array $versions ): array {
+		$products = array();
+		foreach ( $versions as $slug => $version ) {
+			$products[] = array( 'slug' => $slug, 'version' => $version );
+		}
+		return State::after_response( State::blank(), 200, array( 'products' => $products ), self::NOW, 'down' );
+	}
+
+	public function test_newer_versions_are_found(): void {
+		$before = $this->versions( array( 'a' => '1.9.0', 'b' => '2.0.0', 'c' => '3.0.0' ) );
+		$after  = $this->versions( array( 'a' => '1.10.0', 'b' => '2.0.0', 'c' => '2.9.0' ) );
+		$this->assertSame( array( 'a' ), State::newer_versions( $before, $after ) );
+	}
+
+	public function test_first_known_version_counts_as_newer(): void {
+		$after = $this->versions( array( 'a' => '1.0.0', 'unlock-only' => '' ) );
+		$this->assertSame( array( 'a' ), State::newer_versions( State::blank(), $after ) );
+	}
+
+	public function test_outage_finds_no_newer_versions(): void {
+		$before = $this->versions( array( 'a' => '1.0.0' ) );
+		$this->assertSame( array(), State::newer_versions( $before, State::after_response( $before, 0, null, self::NOW, 'down' ) ) );
+	}
 }

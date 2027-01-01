@@ -30,7 +30,7 @@ final class StateTest extends TestCase {
 	}
 
 	public function test_expired_or_blocked_license_locks_but_keeps_the_list(): void {
-		$state = State::after_response( $this->valid(), 403, array( 'message' => 'Expired' ), self::NOW + 10, 'down' );
+		$state = State::after_response( $this->valid(), 403, array( 'code' => 'mlab_ls_inactive_license', 'message' => 'Expired' ), self::NOW + 10, 'down' );
 		$this->assertSame( State::INVALID, $state['status'] );
 		$this->assertSame( 'Expired', $state['message'] );
 		$this->assertCount( 2, $state['products'] );
@@ -38,9 +38,37 @@ final class StateTest extends TestCase {
 	}
 
 	public function test_unknown_key_locks(): void {
-		$state = State::after_response( $this->valid(), 401, null, self::NOW, 'down' );
+		$state = State::after_response( $this->valid(), 401, array( 'code' => 'mlab_ls_invalid_license' ), self::NOW, 'down' );
+		$this->assertSame( State::INVALID, $state['status'] );
 		$this->assertFalse( State::unlocked( $state, 'mlab-seo-pro', self::NOW ) );
 		$this->assertSame( 'down', $state['message'] );
+	}
+
+	/**
+	 * @dataProvider foreign_refusals
+	 */
+	public function test_refusal_that_is_not_from_the_license_server_counts_as_outage( int $code, $body ): void {
+		$state = State::after_response( $this->valid(), $code, $body, self::NOW + 100, 'down' );
+		$this->assertSame( State::UNREACHABLE, $state['status'] );
+		$this->assertSame( 'down', $state['message'] );
+		$this->assertTrue( State::unlocked( $state, 'mlab-seo-pro', self::NOW + State::GRACE - 1 ) );
+		$this->assertFalse( State::unlocked( $state, 'mlab-seo-pro', self::NOW + State::GRACE ) );
+	}
+
+	public static function foreign_refusals(): array {
+		return array(
+			'firewall page (not JSON)'     => array( 403, null ),
+			'password protection'          => array( 401, null ),
+			'JSON of a firewall'           => array( 403, array( 'error' => 'blocked', 'message' => 'Access denied' ) ),
+			'security plugin blocks REST'  => array( 401, array( 'code' => 'rest_not_logged_in', 'message' => 'Log in' ) ),
+			'code of an unexpected type'   => array( 403, array( 'code' => array( 'mlab_ls_x' ), 'message' => array( 'x' ) ) ),
+		);
+	}
+
+	public function test_firewall_does_not_bring_a_refused_license_back(): void {
+		$refused = State::after_response( $this->valid(), 403, array( 'code' => 'mlab_ls_site_limit', 'message' => 'Limit' ), self::NOW, 'down' );
+		$state   = State::after_response( $refused, 403, null, self::NOW + 100, 'down' );
+		$this->assertFalse( State::unlocked( $state, 'mlab-seo-pro', self::NOW + 100 ) );
 	}
 
 	public function test_outage_keeps_pro_for_seven_days(): void {

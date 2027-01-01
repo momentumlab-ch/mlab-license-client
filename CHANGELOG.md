@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 — 2027-01-01
+
+- Blockiert eine Firewall, ein Sicherheits-Plugin oder ein Passwortschutz die Lizenzabfrage, bleiben freigeschaltete Funktionen wie bei einem Serverausfall bis zu 7 Tage aktiv. Bisher gingen sie sofort aus.
+- Nur eine Absage des Lizenzservers selbst (Fehlercode `mlab_ls_…`) sperrt, zum Beispiel bei ungültigem Schlüssel oder erreichtem Website-Limit.
+- Die Meldung nach dem Speichern sagt nicht mehr «aktiv», denn die Lizenz kann abgelaufen sein oder das Plugin nicht enthalten. Das zeigt die Statuszeile.
+
 ## 1.2.0 — 2027-01-01
 
 - Meldet der Lizenzserver eine neue Plugin-Version, erscheint sie nach wenigen Minuten auch in der normalen Update-Liste von WordPress. Bisher dauerte das bis zu 12 Stunden.

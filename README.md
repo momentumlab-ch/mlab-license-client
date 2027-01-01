@@ -5,7 +5,7 @@ Shared license client for all MomentumLab WordPress plugins.
 - **One key per website.** However many MomentumLab plugins are installed, the customer enters the license key once.
 - **Works with and without MomentumLab Core.** With Core, the key is managed on the central *MomentumLab* page and every plugin only shows a link there. Without Core, each plugin shows the same license box; they all share the same key.
 - **Never slows down the website.** The license server is asked only in the admin, in WP-Cron or WP-CLI (twice a day, 5 s timeout). In the frontend, `unlocked()` reads the stored answer.
-- **Never breaks the website.** An expired license switches paid features off; free features keep working. If the server cannot be reached, unlocked features keep working for 7 days.
+- **Never breaks the website.** An expired license switches paid features off; free features keep working. If the server cannot be reached, or a firewall in front of it refuses the request, unlocked features keep working for 7 days. Only a refusal of the license server itself (error code `mlab_ls_…`) locks them at once.
 
 ## How it is shipped
 

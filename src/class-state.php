@@ -132,6 +132,24 @@ final class State {
 	}
 
 	/**
+	 * Products whose version on the server went up, so their updater should look again.
+	 *
+	 * @param array $before State before the request.
+	 * @param array $after  State after it.
+	 * @return string[] Slugs.
+	 */
+	public static function newer_versions( array $before, array $after ): array {
+		$known = array_column( $before['products'], 'version', 'slug' );
+		$slugs = array();
+		foreach ( $after['products'] as $product ) {
+			if ( version_compare( $product['version'], $known[ $product['slug'] ] ?? '', '>' ) ) {
+				$slugs[] = $product['slug'];
+			}
+		}
+		return $slugs;
+	}
+
+	/**
 	 * Whether the catalog should be fetched again.
 	 *
 	 * @param array $state State.

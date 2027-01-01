@@ -56,6 +56,7 @@ Constants in `wp-config.php` (optional):
 
 - It runs at most once per 60 seconds (option `mlab_license_ping_at`); further calls in that window do nothing.
 - Without a license key it does nothing.
+- When the catalog names a newer version of a product (since 1.2.0), the cron event `mlab_license_update_check` lets the updater of that plugin (Plugin Update Checker) look at once, so the update appears in the update list of WordPress.
 - The response is always `{ "ok": true }`: no state, no products, no key, no errors. It unlocks nothing; only the answer of the license server does.
 
 Keys stored by older versions of MomentumLab Core (`mlab_core_license_key`) or MomentumLab SEO (`mlab_seo_license`) are taken over once.

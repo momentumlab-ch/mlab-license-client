@@ -10,7 +10,14 @@ WORK="$(mktemp -d)"
 PORT=8898
 BASE="http://127.0.0.1:${PORT}"
 SERVER_PID=""
-cleanup() { [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null; rm -rf "$WORK"; }
+# The server answers its own license request during a refresh, so it needs several workers.
+start_server() {
+	(cd "$SITE" && exec env PHP_CLI_SERVER_WORKERS=4 php -S "127.0.0.1:${PORT}" router.php) >>"$WORK/server.log" 2>&1 &
+	SERVER_PID=$!
+	for _ in $(seq 1 50); do curl -s -o /dev/null "$BASE/" && break; sleep 0.2; done
+}
+stop_server() { [ -n "$SERVER_PID" ] && { pkill -P "$SERVER_PID"; kill "$SERVER_PID"; } 2>/dev/null; SERVER_PID=""; }
+cleanup() { stop_server; rm -rf "$WORK"; }
 trap cleanup EXIT
 
 [ -n "${WP_SRC:-}" ] || { WP_SRC="$WORK/src-wp"; git clone --quiet --depth 1 --branch 6.8.3 https://github.com/WordPress/WordPress.git "$WP_SRC" || exit 1; }
@@ -28,6 +35,22 @@ sed -e "s#{SQLITE_IMPLEMENTATION_FOLDER_PATH}#$SITE/wp-content/plugins/sqlite-da
 	"$SITE/wp-content/plugins/sqlite-database-integration/db.copy" > "$SITE/wp-content/db.php"
 ln -s "$LS_DIR" "$SITE/wp-content/plugins/mlab-license-server"
 ln -s "$SEO_DIR" "$SITE/wp-content/plugins/mlab-seo"
+
+# GitHub stand-in: the version in the option "test_release" is the latest release of every repository.
+mkdir -p "$SITE/wp-content/mu-plugins"
+cat > "$SITE/wp-content/mu-plugins/github.php" <<'PHP'
+<?php
+add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
+	if ( 'api.github.com' !== parse_url( $url, PHP_URL_HOST ) ) {
+		return $pre;
+	}
+	$version = get_option( 'test_release', '0.0.1' );
+	$release = false !== strpos( $url, '/releases/latest' ) || false !== strpos( $url, '/releases?' );
+	$data    = array( 'tag_name' => 'v' . $version, 'name' => $version, 'body' => 'Notes', 'draft' => false, 'prerelease' => false, 'created_at' => '2027-01-01T00:00:00Z', 'published_at' => '2027-01-01T00:00:00Z', 'zipball_url' => 'https://api.github.com/zip', 'html_url' => 'https://github.com/x', 'assets' => array( array( 'id' => 1, 'name' => 'mlab-seo.zip', 'size' => 1, 'state' => 'uploaded', 'download_count' => 0, 'url' => 'https://api.github.com/assets/1', 'browser_download_url' => 'https://github.com/mlab-seo.zip' ) ) );
+	$data    = false !== strpos( $url, '/releases?' ) ? array( $data ) : $data;
+	return array( 'response' => array( 'code' => $release ? 200 : 404, 'message' => '' ), 'headers' => array(), 'cookies' => array(), 'body' => json_encode( $release ? $data : array() ) );
+}, 10, 3 );
+PHP
 
 # Router for the built-in server: real files as they are, everything else to WordPress (like a rewrite rule).
 cat > "$SITE/router.php" <<'PHP'
@@ -66,9 +89,7 @@ echo $c["key"];
 ')" || { echo "Seeding failed"; exit 1; }
 LIC_ID="$(wp eval 'echo MomentumLab\LicenseServer\Store::license_by_key( "'"$KEY"'" )["id"];')"
 
-(cd "$SITE" && php -S "127.0.0.1:${PORT}" router.php) >"$WORK/server.log" 2>&1 &
-SERVER_PID=$!
-for _ in $(seq 1 50); do curl -s -o /dev/null "$BASE/" && break; sleep 0.2; done
+start_server
 
 FAILS=0
 check() { if [ "$2" -eq 0 ]; then echo "PASS  $1"; else echo "FAIL  $1"; FAILS=$((FAILS + 1)); fi; }
@@ -92,21 +113,39 @@ wp eval 'MomentumLab\LicenseServer\Licensing::extend( '"$LIC_ID"' );' >/dev/null
 refresh
 [ "$(pro)" = pro ]; check "5 extended license: Pro on again" $?
 
-kill "$SERVER_PID" 2>/dev/null; SERVER_PID=""
+stop_server
 refresh
 [ "$(pro)" = pro ]; check "6 server unreachable: Pro stays on (grace)" $?
 STATUS="$(wp eval 'echo mlab_license()->state()["status"];')"
 [ "$STATUS" = unreachable ]; check "7 outage is recorded as unreachable ($STATUS)" $?
 
 wp eval 'delete_option( "mlab_license_key" ); delete_option( "mlab_license_state" ); update_option( "mlab_seo_license", array( "key" => "'"$KEY"'", "status" => "valid" ) );' >/dev/null
-(cd "$SITE" && php -S "127.0.0.1:${PORT}" router.php) >>"$WORK/server.log" 2>&1 &
-SERVER_PID=$!
-for _ in $(seq 1 50); do curl -s -o /dev/null "$BASE/" && break; sleep 0.2; done
+start_server
 wp eval 'mlab_license()->adopt_legacy_key();' >/dev/null
 [ "$(wp eval 'echo mlab_license()->key();')" = "$KEY" ] && [ "$(pro)" = pro ]; check "8 key of the former SEO licence is taken over" $?
 
 FRONT="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/")"
 [ "$FRONT" = 200 ]; check "9 frontend loads ($FRONT)" $?
+
+# A release known to the license server must reach the update list of WordPress without waiting 12 hours.
+release() {
+	wp eval 'use MomentumLab\LicenseServer\Store; update_option( "test_release", "'"$1"'" ); MomentumLab\LicenseServer\GitHub::refresh( Store::product_by_slug( "mlab-seo" ) ); delete_option( "mlab_license_ping_at" );' >/dev/null
+	curl -s -X POST "$BASE/?rest_route=/mlab-license/v1/refresh"
+}
+listed() { wp eval '$list = get_site_transient( "update_plugins" ); echo $list->response["mlab-seo/mlab-seo.php"]->new_version ?? "none";'; }
+wp eval 'set_site_transient( "update_plugins", (object) array( "last_checked" => time(), "response" => array(), "no_update" => array() ) );' >/dev/null
+release 90.0.0 >/dev/null
+wp cron event run mlab_license_update_check >/dev/null 2>&1
+LISTED="$(listed)"
+[ "$LISTED" = 90.0.0 ]; check "10 first release is in the update list ($LISTED)" $?
+ANSWER="$(release 91.0.0)"
+[ "$ANSWER" = '{"ok":true}' ]; check "11 refresh route answers only ok ($ANSWER)" $?
+wp cron event run mlab_license_update_check >/dev/null 2>&1
+LISTED="$(listed)"
+[ "$LISTED" = 91.0.0 ]; check "12 next release replaces it minutes after the last check ($LISTED)" $?
+release 91.0.0 >/dev/null
+COUNT="$(wp eval 'echo count( array_filter( _get_cron_array(), fn( $events ) => isset( $events["mlab_license_update_check"] ) ) );')"
+[ "$COUNT" = 0 ]; check "13 same version triggers no further check ($COUNT)" $?
 
 [ "$FAILS" -eq 0 ] || { echo "$FAILS check(s) failed"; tail -n 20 "$WORK/server.log"; exit 1; }
 echo "All checks passed"

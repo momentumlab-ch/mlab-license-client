@@ -11,12 +11,12 @@ final class RegistryTest extends TestCase {
 	}
 
 	public function test_registers_itself_and_hooks_boot(): void {
-		$this->assertSame( '1.1.0', MLAB_License_Client_Registry::newest() );
+		$this->assertSame( '1.2.0', MLAB_License_Client_Registry::newest() );
 		$this->assertContains( array( 'plugins_loaded', 'mlab_license', 0 ), $GLOBALS['mlab_test_actions'] );
 	}
 
 	public function test_newest_version_wins(): void {
-		MLAB_License_Client_Registry::add( '1.2.0', '/copy-b' );
+		MLAB_License_Client_Registry::add( '1.3.0', '/copy-b' );
 		MLAB_License_Client_Registry::add( '1.10.0', '/copy-c' );
 		MLAB_License_Client_Registry::add( '1.9.3', '/copy-d' );
 		$this->assertSame( '1.10.0', MLAB_License_Client_Registry::newest() );

@@ -16,7 +16,7 @@ defined( 'ABSPATH' ) || exit;
  */
 final class Client {
 
-	public const VERSION = '1.1.0';
+	public const VERSION = '1.2.0';
 
 	private const OPTION_KEY   = 'mlab_license_key';
 	private const OPTION_STATE = 'mlab_license_state';
@@ -25,6 +25,7 @@ final class Client {
 	private const DEFAULT_URL  = 'https://momentumlab.ch';
 	private const OPTION_PING  = 'mlab_license_ping_at';
 	private const CRON_PING    = 'mlab_license_ping_refresh';
+	private const CRON_UPDATE  = 'mlab_license_update_check';
 
 	/**
 	 * State memoised for this request.
@@ -49,6 +50,7 @@ final class Client {
 		add_action( 'admin_init', array( $this, 'adopt_legacy_key' ) );
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 		add_action( self::CRON_PING, array( $this, 'refresh_now' ) );
+		add_action( self::CRON_UPDATE, array( $this, 'check_updates' ) );
 	}
 
 	/**
@@ -56,6 +58,20 @@ final class Client {
 	 */
 	public function refresh_now(): void {
 		$this->refresh( true );
+	}
+
+	/**
+	 * Cron: lets the updaters of these plugins (Plugin Update Checker) look for a new version now instead of after
+	 * up to 12 hours. Plugins that are not installed have no updater, so nothing happens for them.
+	 *
+	 * @param mixed $slugs Product slugs.
+	 */
+	public function check_updates( $slugs ): void {
+		foreach ( (array) $slugs as $slug ) {
+			add_filter( 'puc_check_now-' . $slug, '__return_true' );
+			do_action( 'puc_cron_check_updates-' . $slug ); // phpcs:ignore WordPress.NamingConventions.ValidHookName.UseUnderscores,WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- hook of Plugin Update Checker.
+			remove_filter( 'puc_check_now-' . $slug, '__return_true' );
+		}
 	}
 
 	/**
@@ -196,6 +212,7 @@ final class Client {
 		$result = $this->get_json( $this->server_url() . '/wp-json/mlab-ls/v1/catalog' );
 		$state  = State::after_response( $before, $result['code'], $result['body'], time(), $this->unreachable_message() );
 		$this->write( $state );
+		$this->schedule_update_check( State::newer_versions( $before, $state ) );
 		if ( $this->unlocked_slugs( $before ) !== $this->unlocked_slugs( $state ) ) {
 			/**
 			 * Fires when the set of unlocked products changed, e.g. after a renewal or an expiry.
@@ -279,6 +296,17 @@ final class Client {
 	 */
 	private function may_request(): bool {
 		return $this->in_refresh_route || is_admin() || wp_doing_cron() || ( defined( 'WP_CLI' ) && WP_CLI );
+	}
+
+	/**
+	 * Plans the update check for the background, so neither the admin nor the refresh route waits for it.
+	 *
+	 * @param string[] $slugs Product slugs; nothing is planned without any.
+	 */
+	private function schedule_update_check( array $slugs ): void {
+		if ( array() !== $slugs ) {
+			wp_schedule_single_event( time(), self::CRON_UPDATE, array( $slugs ) );
+		}
 	}
 
 	/**
